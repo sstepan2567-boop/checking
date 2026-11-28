@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#120a1e" />
+  <title>Taisho Nights: Slayer Corps</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23120a1e'/%3E%3Cpath d='M8 24 L24 8' stroke='%23e8434a' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23f5d78e'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/src/ui/ui.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- ============ LOADING ============ -->
+    <div id="loading" class="screen">
+      <div class="load-inner">
+        <div class="load-kanji">大正</div>
+        <h1 class="load-title">TAISHO NIGHTS</h1>
+        <div class="load-sub">SLAYER CORPS · 鬼殺隊</div>
+        <div class="load-bar"><div id="load-fill"></div></div>
+        <div id="load-label">Пробуждение мира…</div>
+        <div id="load-tip" class="load-tip"></div>
+      </div>
+    </div>
+
+    <!-- ============ MAIN MENU ============ -->
+    <div id="menu" class="screen hidden">
+      <div class="menu-bg-grad"></div>
+      <div class="menu-inner">
+        <div class="menu-kanji">大正夜行</div>
+        <h1 class="menu-title">TAISHO NIGHTS</h1>
+        <div class="menu-sub">— SLAYER CORPS —</div>
+        <div class="menu-buttons">
+          <button id="btn-continue" class="mbtn primary hidden">Продолжить путь</button>
+          <button id="btn-new" class="mbtn primary">Новая игра</button>
+          <button id="btn-settings" class="mbtn">Настройки</button>
+          <button id="btn-help" class="mbtn">Управление</button>
+        </div>
+        <div class="menu-foot">Фан-игра по мотивам «Клинка, рассекающего демонов». Вся графика и звук — процедурные.</div>
+      </div>
+    </div>
+
+    <!-- ============ STYLE PICKER (new game) ============ -->
+    <div id="stylepick" class="screen hidden">
+      <div class="panel style-panel">
+        <h2>Выбери дыхание клинка</h2>
+        <p class="dim">Цвет клинка Ничирин и три приёма зависят от стиля. Стиль можно сменить у наставника в храме.</p>
+        <div class="style-cards">
+          <button class="style-card" data-style="water">
+            <div class="style-glyph water">水</div>
+            <h3>Дыхание Воды</h3>
+            <p>Плавные серии, широкий радиус, быстрое восстановление выносливости.</p>
+          </button>
+          <button class="style-card" data-style="flame">
+            <div class="style-glyph flame">炎</div>
+            <h3>Дыхание Пламени</h3>
+            <p>Сокрушительный урон и огненные взрывы. Медленнее, но смертельно.</p>
+          </button>
+          <button class="style-card" data-style="thunder">
+            <div class="style-glyph thunder">雷</div>
+            <h3>Дыхание Грома</h3>
+            <p>Молниеносные рывки и критические удары. Требует точности.</p>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============ HUD ============ -->
+    <div id="hud" class="hidden">
+      <div id="hud-top-left">
+        <div class="bar hp"><div id="hp-fill"></div><span id="hp-text"></span></div>
+        <div class="bar breath"><div id="breath-fill"></div><span id="breath-text">ДЫХАНИЕ</span></div>
+        <div id="hud-style"><span id="style-glyph">水</span><span id="style-name">Вода</span><span id="combo" class="hidden">×0</span></div>
+      </div>
+      <div id="hud-top-right">
+        <div id="hud-clock">18:00</div>
+        <div id="hud-weather">☀</div>
+        <div id="hud-money">◉ 300</div>
+        <div id="hud-wanted" class="hidden">★</div>
+      </div>
+      <div id="quest-tracker">
+        <div id="quest-title"></div>
+        <div id="quest-step"></div>
+        <div id="quest-dist"></div>
+      </div>
+      <canvas id="minimap" width="200" height="200"></canvas>
+      <div id="boss-bar" class="hidden"><div id="boss-name"></div><div class="bar boss"><div id="boss-fill"></div></div></div>
+      <div id="interact-hint" class="hidden"></div>
+      <div id="crosshair">·</div>
+      <div id="toast-wrap"></div>
+      <div id="subtitle" class="hidden"></div>
+      <div id="damage-vignette"></div>
+      <div id="sun-warning" class="hidden">☀ Демон горит на солнце!</div>
+      <div id="fps" class="hidden"></div>
+    </div>
+
+    <!-- ============ PAUSE ============ -->
+    <div id="pause" class="screen hidden">
+      <div class="panel small">
+        <h2>Пауза</h2>
+        <button id="btn-resume" class="mbtn primary">Продолжить</button>
+        <button id="btn-map" class="mbtn">Карта (M)</button>
+        <button id="btn-journal" class="mbtn">Задания (J)</button>
+        <button id="btn-pause-settings" class="mbtn">Настройки</button>
+        <button id="btn-pause-help" class="mbtn">Управление</button>
+        <button id="btn-savequit" class="mbtn danger">Сохранить и выйти в меню</button>
+        <div id="save-status" class="dim"></div>
+      </div>
+    </div>
+
+    <!-- ============ SETTINGS ============ -->
+    <div id="settings" class="screen hidden">
+      <div class="panel small">
+        <h2>Настройки</h2>
+        <label class="srow">Качество
+          <select id="set-quality"><option value="low">Низкое</option><option value="medium" selected>Среднее</option><option value="high">Высокое</option></select>
+        </label>
+        <label class="srow">Громкость музыки <input id="set-music" type="range" min="0" max="100" value="55" /></label>
+        <label class="srow">Громкость эффектов <input id="set-sfx" type="range" min="0" max="100" value="80" /></label>
+        <label class="srow">Чувствительность <input id="set-sens" type="range" min="20" max="200" value="100" /></label>
+        <label class="srow">Инверсия Y <input id="set-invy" type="checkbox" /></label>
+        <label class="srow">Показывать FPS <input id="set-fps" type="checkbox" /></label>
+        <button id="btn-settings-back" class="mbtn primary">Назад</button>
+      </div>
+    </div>
+
+    <!-- ============ HELP ============ -->
+    <div id="help" class="screen hidden">
+      <div class="panel">
+        <h2>Управление</h2>
+        <div class="help-grid">
+          <div><b>WASD</b> — движение</div><div><b>Мышь</b> — камера</div>
+          <div><b>Shift</b> — бег</div><div><b>Пробел</b> — прыжок / паркур</div>
+          <div><b>ЛКМ</b> — удар клинком (комбо)</div><div><b>ПКМ</b> — парирование / блок</div>
+          <div><b>Ctrl / C</b> — уклонение</div><div><b>1 / 2 / 3</b> — приёмы дыхания</div>
+          <div><b>Q</b> — сменить стиль дыхания</div><div><b>E</b> — взаимодействие / транспорт</div>
+          <div><b>F</b> — фонарь / фокус</div><div><b>M</b> — карта, <b>J</b> — журнал</div>
+          <div><b>Esc</b> — пауза</div><div><b>R</b> — перезарядка дыхания</div>
+        </div>
+        <p class="dim">Демонов убивает удар по шее (критический удар в прыжке или со спины) или рассвет. Днём они прячутся. На телефоне — виртуальный джойстик и кнопки.</p>
+        <button id="btn-help-back" class="mbtn primary">Назад</button>
+      </div>
+    </div>
+
+    <!-- ============ MAP ============ -->
+    <div id="map" class="screen hidden">
+      <div class="map-wrap">
+        <canvas id="bigmap" width="720" height="720"></canvas>
+        <div class="map-legend">
+          <span class="lg player">● Вы</span><span class="lg quest">◆ Задание</span><span class="lg demon">● Демон</span>
+          <span class="lg shop">● Лавки</span><span class="lg temple">● Храм</span><span class="lg station">● Станция</span>
+        </div>
+        <button id="btn-map-back" class="mbtn primary">Закрыть (M)</button>
+      </div>
+    </div>
+
+    <!-- ============ JOURNAL ============ -->
+    <div id="journal" class="screen hidden">
+      <div class="panel">
+        <h2>Журнал заданий</h2>
+        <div id="journal-list"></div>
+        <button id="btn-journal-back" class="mbtn primary">Закрыть (J)</button>
+      </div>
+    </div>
+
+    <!-- ============ SHOP ============ -->
+    <div id="shop" class="screen hidden">
+      <div class="panel">
+        <h2 id="shop-title">Лавка</h2>
+        <div id="shop-money" class="dim"></div>
+        <div id="shop-items"></div>
+        <button id="btn-shop-back" class="mbtn primary">Уйти (E)</button>
+      </div>
+    </div>
+
+    <!-- ============ DIALOG ============ -->
+    <div id="dialog" class="hidden">
+      <div class="dialog-box">
+        <div id="dialog-name"></div>
+        <div id="dialog-text"></div>
+        <div id="dialog-choices"></div>
+        <div class="dialog-hint">E / клик — далее</div>
+      </div>
+    </div>
+
+    <!-- ============ DEATH ============ -->
+    <div id="death" class="screen hidden">
+      <div class="death-inner">
+        <div class="death-kanji">滅</div>
+        <h2>Тьма поглотила тебя…</h2>
+        <p class="dim">Корпус нашёл тебя на рассвете. Часть монет потеряна.</p>
+        <button id="btn-respawn" class="mbtn primary">Восстать</button>
+      </div>
+    </div>
+
+    <!-- ============ ENDING ============ -->
+    <div id="ending" class="screen hidden">
+      <div class="death-inner">
+        <div class="death-kanji gold">暁</div>
+        <h2>Рассвет пришёл</h2>
+        <p id="ending-stats" class="dim"></p>
+        <p>Нижняя Луна пала. Город Тайсё встретит утро без теней.<br/>Но ночь всегда возвращается — мир открыт для охоты.</p>
+        <button id="btn-ending-free" class="mbtn primary">Свободная игра</button>
+      </div>
+    </div>
+
+    <!-- ============ TOUCH CONTROLS ============ -->
+    <div id="touch" class="hidden">
+      <div id="stick-zone"><div id="stick-base"><div id="stick-knob"></div></div></div>
+      <div id="touch-buttons">
+        <button class="tbtn big" id="t-attack">⚔</button>
+        <button class="tbtn" id="t-jump">⤒</button>
+        <button class="tbtn" id="t-dodge">💨</button>
+        <button class="tbtn" id="t-parry">🛡</button>
+        <button class="tbtn" id="t-interact">E</button>
+        <button class="tbtn small" id="t-skill1">1</button>
+        <button class="tbtn small" id="t-skill2">2</button>
+        <button class="tbtn small" id="t-skill3">3</button>
+        <button class="tbtn small" id="t-style">Q</button>
+        <button class="tbtn small" id="t-pause">II</button>
+      </div>
+    </div>
+
+    <div id="rotate-hint" class="hidden">Поверни телефон горизонтально — так удобнее</div>
+    <div id="fatal" class="screen hidden"><div class="panel small"><h2>Ошибка</h2><p id="fatal-msg" class="dim"></p><button class="mbtn primary" onclick="location.reload()">Перезагрузить</button></div></div>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
