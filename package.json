@@ -1,0 +1,20 @@
+{
+  "name": "taisho-nights-slayer-corps",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Taisho Nights: Slayer Corps — open-world 3D browser action game (Vite + Three.js + cannon-es)",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "vite build",
+    "preview": "vite preview --host",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "cannon-es": "0.20.0",
+    "three": "0.160.0"
+  },
+  "devDependencies": {
+    "vite": "5.4.11"
+  }
+}
