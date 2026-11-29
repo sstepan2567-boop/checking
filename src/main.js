@@ -14,6 +14,7 @@ import { VehicleManager } from './entities/vehicles.js';
 import { Combat } from './combat/combat.js';
 import { Effects } from './fx/effects.js';
 import { PostFX } from './fx/post.js';
+import { createValley } from './valley/engine.js';
 import { MissionManager } from './game/missions.js';
 import { UI } from './ui/ui.js';
 
@@ -34,6 +35,13 @@ class Game {
   constructor() {
     this.canvas = document.getElementById('game-canvas');
     this.settings = loadSettings();
+    // optional quality override: ?q=low|medium|high (or 0|1|2) for low-end devices
+    const qp = new URLSearchParams(location.search);
+    const qq = qp.get('q');
+    const qmap = { 0: 'low', 1: 'medium', 2: 'high', low: 'low', medium: 'medium', high: 'high' };
+    if (qq !== null && qmap[qq]) this.settings.quality = qmap[qq];
+    const th = parseFloat(qp.get('t'));
+    this._queryHour = Number.isFinite(th) ? ((th % 24) + 24) % 24 : null;
     this.state = 'loading';
     this.time = 0;
     this.wanted = 0;
@@ -52,17 +60,11 @@ class Game {
     try {
       this.ui.setTip(TIPS[Math.floor(Math.random() * TIPS.length)]);
       this.ui.setLoading(0.02, 'Инициализация рендера…');
-      // renderer
-      this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: this.settings.quality !== 'low', powerPreference: 'high-performance' });
-      this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      this.renderer.toneMappingExposure = 1.05;
-      this.renderer.shadowMap.enabled = this.settings.quality !== 'low';
-      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-      this._applyPixelRatio();
-      this.renderer.setSize(innerWidth, innerHeight);
-      this.scene = new THREE.Scene();
-      this.scene.background = new THREE.Color(0x0a0c18);
+      // valley renderer owns the WebGL context, HDR pipeline and physical sky
+      this.valley = createValley({ canvas: this.canvas, quality: this._qualityIndex(), autoQuality: true, hour: 17.6 });
+      this.renderer = this.valley.renderer;
+      this.scene = this.valley.scene;
+      this.scene.background = null;
 
       // physics
       this.physics = new CANNON.World({ gravity: new CANNON.Vec3(0, -22, 0) });
@@ -71,40 +73,46 @@ class Game {
       this.physics.defaultContactMaterial.friction = 0.3;
       this.physics.defaultContactMaterial.restitution = 0.05;
 
-      this.ui.setLoading(0.06, 'Небо и погода…');
-      this.sky = new Sky(this.scene, this.renderer);
+      this.ui.setLoading(0.05, 'Небо и погода…');
+      this.sky = new Sky(this.scene, this.renderer, this.valley);
       await this._tick();
 
       this.world = new World(this.scene, this.physics, this.settings.quality);
-      await this.world.build((p, label) => this.ui.setLoading(0.08 + p * 0.62, label));
+      await this.world.build((p, label) => this.ui.setLoading(0.06 + p * 0.3, label));
 
-      this.ui.setLoading(0.74, 'Жители города…');
+      this.ui.setLoading(0.38, 'Жители города…');
       this.player = new Player(this.scene, this.physics, this.input, this.audio);
       this.camera = this.player.camera;
       this.camera.aspect = innerWidth / innerHeight;
-      this.camera.updateProjectionMatrix();
+      this.valley.setCamera(this.camera);
       await this._tick();
 
       this.npcs = new NPCManager(this);
       this.npcs.populate();
-      this.ui.setLoading(0.8, 'Демоны выходят…');
       this.demons = new DemonManager(this);
-      await this._tick();
-
       this.vehicles = new VehicleManager(this);
       this.vehicles.populate();
-      this.ui.setLoading(0.86, 'Клинок Ничирин…');
+      this.ui.setLoading(0.42, 'Клинок Ничирин…');
       this.combat = new Combat(this);
       this.fx = new Effects(this.scene, this.settings.quality);
-      await this._tick();
-
       this.missions = new MissionManager(this);
-      this.ui.setLoading(0.92, 'Пост-обработка…');
-      this.post = new PostFX(this.renderer, this.scene, this.camera, this.settings.quality);
-      this.post.setSize(innerWidth, innerHeight);
+      this.post = new PostFX(this.valley);
+      // register game meshes for cascade shadows + water reflections
+      this.valley.register(this.scene);
       await this._tick();
 
-      this.ui.setLoading(0.97, 'Последние штрихи…');
+      // staged valley generation (terrain, grass, forest, clouds, stars) without frame stalls
+      this.valley.setFocus(new THREE.Vector3(0, 3, -120));
+      this.camera.position.set(0, 24, -70);
+      this.camera.lookAt(0, 2, 40);
+      let lr;
+      do {
+        lr = this.valley.loadStep(14);
+        this.ui.setLoading(0.44 + lr.progress * 0.52, lr.label);
+        await this._tick();
+      } while (!lr.done);
+
+      this.ui.setLoading(0.98, 'Последние штрихи…');
       this._bindEvents();
       this.applySettings();
       if (hasSave()) this.ui.show('btn-continue');
@@ -116,6 +124,7 @@ class Game {
       this.ui.show('menu');
       this.state = 'menu';
       this._last = performance.now();
+      window.__taisho = this; // debug/verification hook
       this._loop();
     } catch (err) {
       console.error(err);
@@ -132,10 +141,9 @@ class Game {
     document.getElementById('loading').classList.add('hidden');
   }
 
-  _applyPixelRatio() {
+  _qualityIndex() {
     const q = this.settings.quality;
-    const cap = q === 'low' ? 1 : q === 'high' ? 2 : 1.5;
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, cap));
+    return q === 'low' ? 0 : q === 'high' ? 2 : 1;
   }
 
   applySettings() {
@@ -143,12 +151,7 @@ class Game {
     this.audio.setVolumes(this.settings.music / 100, this.settings.sfx / 100);
     this.input.sensitivity = this.settings.sens / 100;
     this.input.invertY = this.settings.invy;
-    if (this.renderer) {
-      this._applyPixelRatio();
-      this.renderer.shadowMap.enabled = this.settings.quality !== 'low';
-      this.renderer.setSize(innerWidth, innerHeight);
-    }
-    if (this.post) { this.post.setQuality(this.settings.quality); this.post.setSize(innerWidth, innerHeight); }
+    if (this.valley) this.valley.setQuality(this._qualityIndex());
     if (this.world) this.world.quality = this.settings.quality;
     document.getElementById('fps').classList.toggle('hidden', !this.settings.fps);
   }
@@ -157,8 +160,7 @@ class Game {
     window.addEventListener('resize', () => {
       this.camera.aspect = innerWidth / innerHeight;
       this.camera.updateProjectionMatrix();
-      this.renderer.setSize(innerWidth, innerHeight);
-      this.post.setSize(innerWidth, innerHeight);
+      this.valley.resize();
       this._checkOrientation();
     });
     window.addEventListener('keydown', (e) => {
@@ -215,7 +217,7 @@ class Game {
     this.ui.hide('stylepick');
     this.player.deserialize({ x: 0, y: 3, z: -120, style, money: 300 });
     this.missions.deserialize({ storyIndex: 0, stepIndex: 0, storyDone: false, completedStory: [] });
-    this.sky.hour = 17.4;
+    this.sky.hour = this._queryHour ?? 17.4;
     this.wanted = 0;
     this.demons.clear();
     this._beginPlay();
@@ -443,13 +445,16 @@ class Game {
     this._fpsFrames++; this._fpsTime += dt;
     if (this._fpsTime >= 0.5) { this._fps = Math.round(this._fpsFrames / this._fpsTime); this._fpsFrames = 0; this._fpsTime = 0; if (this.settings.fps) document.getElementById('fps').textContent = `${this._fps} FPS`; }
 
+    this.valley.tickStats(dt);
     if (this.state === 'menu' || this.state === 'loading') {
       this._menuBackground(dt);
       return;
     }
     if (this.state === 'paused' || this.state === 'ending' || this.state === 'death') {
       this.input.endFrame();
-      this.post.render(dt, this.time, this.sky.night, 0, 0);
+      this.valley.setFocus(this.player.pos);
+      this.valley.update(dt);
+      this.post.render(dt, this.time, this.sky.night, 0, 0, this.sky.lightning * 0.5);
       return;
     }
     if (this.state !== 'play') return;
@@ -498,7 +503,9 @@ class Game {
     }
     // render
     const dmg = this.player.hp < 30 ? 0.3 : this.player.iframes > 0.3 ? 0.4 : 0;
-    this.post.render(dt, this.time, this.sky.night, dmg, this.combat.slowmoT > 0 ? 1 : 0);
+    this.valley.setFocus(this.player.pos);
+    this.valley.update(dt);
+    this.post.render(dt, this.time, this.sky.night, dmg, this.combat.slowmoT > 0 ? 1 : 0, this.sky.lightning * 0.5);
     this.input.endFrame();
   }
 
@@ -528,13 +535,15 @@ class Game {
     const cx = Math.sin(a) * 90, cz = Math.cos(a) * 90 - 40;
     this.camera.position.set(cx, 40 + Math.sin(a * 0.7) * 8, cz);
     this.camera.lookAt(0, 8, -40);
-    this.sky.hour = 18.4;
+    this.sky.hour = this._queryHour ?? 17.0;
     const night = this.sky.update(dt, this.camera.position, null);
     this.world.setNight(night);
     this.world.update(dt, this.time, this.camera.position);
     this.fx.update(dt, this.camera.position, night);
     this.time += dt;
-    this.post.render(dt, this.time, night, 0, 0);
+    this.valley.setFocus(this.camera.position);
+    this.valley.update(dt);
+    this.post.render(dt, this.time, night, 0, 0, this.sky.lightning * 0.5);
   }
 }
 
