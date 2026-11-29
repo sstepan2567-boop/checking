@@ -36,9 +36,12 @@ class Game {
     this.canvas = document.getElementById('game-canvas');
     this.settings = loadSettings();
     // optional quality override: ?q=low|medium|high (or 0|1|2) for low-end devices
-    const qq = new URLSearchParams(location.search).get('q');
+    const qp = new URLSearchParams(location.search);
+    const qq = qp.get('q');
     const qmap = { 0: 'low', 1: 'medium', 2: 'high', low: 'low', medium: 'medium', high: 'high' };
     if (qq !== null && qmap[qq]) this.settings.quality = qmap[qq];
+    const th = parseFloat(qp.get('t'));
+    this._queryHour = Number.isFinite(th) ? ((th % 24) + 24) % 24 : null;
     this.state = 'loading';
     this.time = 0;
     this.wanted = 0;
@@ -121,6 +124,7 @@ class Game {
       this.ui.show('menu');
       this.state = 'menu';
       this._last = performance.now();
+      window.__taisho = this; // debug/verification hook
       this._loop();
     } catch (err) {
       console.error(err);
@@ -213,7 +217,7 @@ class Game {
     this.ui.hide('stylepick');
     this.player.deserialize({ x: 0, y: 3, z: -120, style, money: 300 });
     this.missions.deserialize({ storyIndex: 0, stepIndex: 0, storyDone: false, completedStory: [] });
-    this.sky.hour = 17.4;
+    this.sky.hour = this._queryHour ?? 17.4;
     this.wanted = 0;
     this.demons.clear();
     this._beginPlay();
@@ -531,7 +535,7 @@ class Game {
     const cx = Math.sin(a) * 90, cz = Math.cos(a) * 90 - 40;
     this.camera.position.set(cx, 40 + Math.sin(a * 0.7) * 8, cz);
     this.camera.lookAt(0, 8, -40);
-    this.sky.hour = 18.4;
+    this.sky.hour = this._queryHour ?? 17.0;
     const night = this.sky.update(dt, this.camera.position, null);
     this.world.setNight(night);
     this.world.update(dt, this.time, this.camera.position);

@@ -1248,7 +1248,7 @@ function renderShadow(idx,half){
   for(let i=0;i<kids.length;i++){const m=kids[i];casterState[i]=m.visible;
     if(m.material===terrainMat){casterState[i]=m.visible;m.userData.old=m.material;m.material=terrainDepthMat;}
     else if(m.userData.depth){m.userData.old=m.material;m.material=m.userData.depth;}
-    else if(!m.userData.gameRoot&&!gameMeshSet.has(m))m.visible=false;}
+    else if(!m.isGroup&&!gameMeshSet.has(m))m.visible=false;}
   for(const g of gameMeshes){g.sv=g.mesh.visible;
     if(g.cast){g.mesh.userData.old=g.mesh.material;g.mesh.material=g.depth;g.mesh.visible=true;}
     else g.mesh.visible=false;}
@@ -1486,7 +1486,6 @@ function register(root) {
       gameMeshes.push({ mesh: o, cast, reflect, depth: o.isInstancedMesh ? gameDepthInstMat : gameDepthMat, sv: true, sm: THREE.FrontSide });
     }
   });
-  if (root.isGroup || root.isScene) root.userData.gameRoot = true;
 }
 
 // Lights for the game's Toon materials, synced to the physical sun/moon each frame.
@@ -1530,6 +1529,7 @@ const rtMilky = makeRT(quality === 0 ? 1024 : 2048, quality === 0 ? 512 : 1024, 
 rtMilky.texture.wrapS = THREE.RepeatWrapping; U.uMilky.value = rtMilky.texture;
 const MS = 16;
 let fpsT = 0, fpsN = 0, fps = 60, slowQ = 0, age = 0, fade = 0;
+const fadeT0 = performance.now();
 let hmRow = 0, skyMade = false, milkyStrip = 0, loadSteps = 0, loadDone = false;
 const focusPos = new THREE.Vector3(0, 3, -120);
 const vis = [];
@@ -1559,7 +1559,7 @@ function renderReflection() {
   mirrorCam.quaternion.set(q.x, -q.y, q.z, -q.w);
   mirrorCam.updateMatrixWorld();
   const kids = scene.children;
-  for (let i = 0; i < kids.length; i++) { const m = kids[i]; vis[i] = m.visible; if (m.material !== terrainMat && !m.userData.reflect && !m.userData.gameRoot && !gameMeshSet.has(m)) m.visible = false; }
+  for (let i = 0; i < kids.length; i++) { const m = kids[i]; vis[i] = m.visible; if (m.material !== terrainMat && !m.userData.reflect && !m.isGroup && !gameMeshSet.has(m)) m.visible = false; }
   for (const g of gameMeshes) {
     g.sv = g.mesh.visible; g.mesh.visible = g.reflect;
     if (g.reflect && g.mesh.material) { g.sm = g.mesh.material.side; g.mesh.material.side = THREE.DoubleSide; }
@@ -1624,7 +1624,7 @@ function render(dt, fx = {}) {
   compMat.uniforms.uSlow.value = fx.slow || 0;
   compMat.uniforms.uFlash.value = flash;
   syncLights(flash);
-  fade = Math.min(1, fade + dt * 0.45);
+  fade = clamp((performance.now() - fadeT0) / 2200, 0, 1); // wall-clock fade-in, robust to slow frames
   for (let i = 0; i < shown.length; i++) shown[i].mesh.visible = true;
   U.uShadow0.value = dummyDepth; U.uShadow1.value = dummyDepth;
   renderShadow(0, 24); if (frameNo % 4 === 0 || age === 0) renderShadow(1, 115);
