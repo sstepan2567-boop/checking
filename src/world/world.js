@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { mulberry32, rand, pick } from '../core/utils.js';
-import { buildTerrain, terrainHeight, isWater, toon, HALF } from './terrain.js';
+import { buildTerrain, terrainHeight, isWater, toon, makeGradient, HALF } from './terrain.js';
 
 export const CHUNK = 90;
 export const POIS = {
@@ -76,7 +76,6 @@ export class World {
       ['Деревня кузнецов', () => this._genSmith()],
       ['Станция и пути', () => this._genStation()],
       ['Рисовые поля', () => this._genFields()],
-      ['Лес и склоны', () => this._genForest()],
       ['Фонари и вывески', () => this._genProps()],
       ['Сборка чанков', () => this._buildChunks()]
     ];
@@ -179,32 +178,7 @@ export class World {
 
   // ---------------- CANAL ----------------
   _genCanal() {
-    // water surface
-    const waterGeo = new THREE.PlaneGeometry(336, 13, 64, 4);
-    waterGeo.rotateX(-Math.PI / 2);
-    const waterMat = new THREE.ShaderMaterial({
-      transparent: true,
-      uniforms: { uTime: { value: 0 }, uNight: { value: 0 } },
-      vertexShader: `
-        uniform float uTime; varying vec2 vUv; varying vec3 vPos;
-        void main(){ vUv=uv; vec3 p=position; p.y += sin(p.x*0.35+uTime*1.6)*0.06+cos(p.z*0.8+uTime*2.2)*0.04;
-        vPos=p; gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0); }`,
-      fragmentShader: `
-        uniform float uTime; uniform float uNight; varying vec2 vUv; varying vec3 vPos;
-        void main(){
-          float rip = sin(vPos.x*1.4+uTime*2.0)*0.5+0.5;
-          vec3 day = mix(vec3(0.18,0.38,0.46), vec3(0.32,0.55,0.62), rip*0.4+vUv.y*0.3);
-          vec3 night = mix(vec3(0.04,0.07,0.14), vec3(0.1,0.16,0.28), rip*0.5);
-          vec3 col = mix(day, night, uNight);
-          float spark = pow(max(0.0,sin(vPos.x*3.0+uTime*3.0)*sin(vPos.z*4.0-uTime*2.0)),8.0)*0.35;
-          col += spark*(1.0-uNight*0.5);
-          gl_FragColor = vec4(col, 0.88);
-        }`
-    });
-    const water = new THREE.Mesh(waterGeo, waterMat);
-    water.position.set(0, -0.55, 48);
-    this.scene.add(water);
-    this.waterMeshes.push(water);
+    // water surface is rendered by the valley engine (reflective, refractive, global level y=0)
     // banks
     for (const side of [-1, 1]) {
       this._addInstance('bank', 0, 0.1, 48 + side * 8, 336, 1.2, 3, 0, 0x8a8578);
@@ -346,48 +320,8 @@ export class World {
     this.lanterns.push({ x: sx + 6, z: sz + 5 });
   }
 
-  // ---------------- FOREST ----------------
-  _genForest() {
-    const rng = this.rng;
-    const treeAt = (x, z, kind) => {
-      const y = terrainHeight(x, z);
-      if (isWater(x, z)) return;
-      const h = 4 + rng() * 4;
-      this._addInstance('trunk', x, y + h / 2, z, 0.5 + rng() * 0.4, h, 0.5 + rng() * 0.4, 0, 0x5a4030);
-      if (kind === 'sakura') {
-        this._addInstance('foliage', x, y + h + 1.2, z, 4 + rng() * 2.5, 3 + rng() * 2, 4 + rng() * 2.5, rng() * 3, 0xe8a0b8);
-      } else if (kind === 'pine') {
-        this._addInstance('pine', x, y + h + 1.5, z, 3 + rng() * 1.5, 5 + rng() * 3, 3 + rng() * 1.5, rng() * 3, 0x2f5a3a);
-      } else {
-        this._addInstance('foliage', x, y + h + 1, z, 3.5 + rng() * 2, 3 + rng() * 2, 3.5 + rng() * 2, rng() * 3, 0x3f7a3f);
-      }
-    };
-    // mountain forest
-    for (let i = 0; i < 420; i++) {
-      const x = -HALF + rng() * WORLD_SIZE_LOCAL();
-      const z = -195 - rng() * 150;
-      if (Math.hypot(x + 40, z + 300) < 20) continue; // arena clearing
-      treeAt(x, z, rng() < 0.6 ? 'pine' : 'leaf');
-    }
-    // west woods
-    for (let i = 0; i < 120; i++) {
-      const x = -200 - rng() * 140, z = 40 + rng() * 200;
-      treeAt(x, z, 'leaf');
-    }
-    // city sakura along canal + plaza
-    for (let i = 0; i < 14; i++) {
-      const x = -150 + i * 23;
-      treeAt(x, 62, 'sakura');
-    }
-    treeAt(14, -8, 'sakura'); treeAt(-14, -8, 'sakura');
-    // scattered countryside
-    for (let i = 0; i < 90; i++) {
-      const x = -320 + rng() * 640, z = 170 + rng() * 170;
-      if (x > 185 && x < 330 && z > 70 && z < 280) continue;
-      treeAt(x, z, 'leaf');
-    }
-    function WORLD_SIZE_LOCAL() { return 640; }
-  }
+  // Forests, sakura and meadow vegetation are grown by the valley renderer (instanced LOD
+  // trees with leaf atlases, GPU grass and flowers); the city sakura row is planted there too.
 
   // ---------------- PROPS ----------------
   _genProps() {
@@ -424,7 +358,7 @@ export class World {
 
   // ---------------- CHUNK MESHES ----------------
   _buildChunks() {
-    const grad = this.terrain.mesh.material.gradientMap;
+    const grad = makeGradient();
     const geos = {
       wall: new THREE.BoxGeometry(1, 1, 1),
       roof: roofGeometry(),

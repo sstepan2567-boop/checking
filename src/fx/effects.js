@@ -4,7 +4,7 @@ import { rand, TAU } from '../core/utils.js';
 // Pooled particle systems: sparks, petals, fireflies, smoke, slash trails, water/fire ribbons.
 const MAX_SPARKS = 600;
 const MAX_PETALS = 260;
-const MAX_FIREFLIES = 120;
+const MAX_FIREFLIES = 0; // night fireflies are provided by the valley renderer's mote layer
 
 export class Effects {
   constructor(scene, quality) {

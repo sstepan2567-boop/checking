@@ -24,10 +24,13 @@ test('time format', () => {
 
 test('terrain is deterministic and city is flat', () => {
   assert.equal(terrainHeight(10, 10), terrainHeight(10, 10));
-  assert.ok(Math.abs(terrainHeight(0, 0)) < 0.01);
+  assert.ok(Math.abs(terrainHeight(0, 0) - 0.8) < 0.01); // city plateau above water level
+  assert.ok(Math.abs(terrainHeight(40, -40) - 0.8) < 0.01);
   assert.ok(terrainHeight(-40, -300) > 4); // mountain shrine plateau
-  assert.ok(isWater(0, 48));
+  assert.ok(terrainHeight(-245, -40) > 0.5); // smith village plateau
+  assert.ok(isWater(0, 48)); // canal
   assert.ok(!isWater(0, 0));
+  assert.ok(!isWater(250, -60)); // station
 });
 
 test('save falls back gracefully without localStorage', () => {

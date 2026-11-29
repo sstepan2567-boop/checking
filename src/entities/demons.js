@@ -56,6 +56,7 @@ export class Demon {
     });
     this.rig = this.mesh.userData.rig;
     game.scene.add(this.mesh);
+    if (game.valley) game.valley.register(this.mesh);
     // boss aura light
     if (this.boss) {
       this.aura = new THREE.PointLight(0xff2080, 2, 14);
